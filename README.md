@@ -37,6 +37,7 @@ Video playback in the same terminal through mpv terminal graphics:
 - Browse Jellyfin movies, shows, music, playlists, folders, mixed libraries, and box sets.
 - Login directly in the TUI with username/password or Jellyfin Quick Connect.
 - Page large libraries lazily, using lightweight metadata so huge music collections do not block startup.
+- Lazily fill the details pane with overview, credits, artists, ratings, genres, studios, and related titles.
 - Play video and audio in the same terminal with `mpv-terminal`.
 - Use Konsole/kitty terminal graphics through mpv's `--vo=kitty` when available, with `sixel` and `tct` fallbacks.
 - Launch external playback through VLC, desktop system handlers, plain `mpv`, GStreamer, or `ffplay`.

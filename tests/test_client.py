@@ -237,8 +237,45 @@ class ClientTests(unittest.TestCase):
         parsed = urlparse(target.url)
         params = parse_qs(parsed.query)
         self.assertEqual(client.calls[0][1], "/Users/user-id/Items/movie-id")
-        self.assertEqual(client.calls[0][2]["params"]["Fields"].split(",")[0], "ChildCount")
+        self.assertIn("ChildCount", client.calls[0][2]["params"]["Fields"].split(","))
         self.assertEqual(params["mediaSourceId"], ["source-id"])
+
+    def test_item_details_request_includes_rich_metadata_fields(self):
+        client = FakeClient(
+            Config(server_url="http://jellyfin", user_id="user-id", token="token"),
+            [{"Id": "movie-id", "Name": "Movie", "Type": "Movie"}],
+        )
+
+        client.item("movie-id")
+
+        fields = set(client.calls[0][2]["params"]["Fields"].split(","))
+        self.assertIn("Overview", fields)
+        self.assertIn("People", fields)
+        self.assertIn("Studios", fields)
+        self.assertIn("Artists", fields)
+        self.assertIn("OfficialRating", fields)
+
+    def test_similar_items_requests_bounded_related_items(self):
+        client = FakeClient(
+            Config(server_url="http://jellyfin", user_id="user-id", token="token"),
+            [
+                {
+                    "Items": [
+                        {"Id": "related-1", "Name": "Related Movie", "Type": "Movie"},
+                    ]
+                }
+            ],
+        )
+
+        related = client.similar_items("movie-id", limit=50)
+
+        self.assertEqual(related[0].name, "Related Movie")
+        method, path, kwargs = client.calls[0]
+        self.assertEqual(method, "GET")
+        self.assertEqual(path, "/Items/movie-id/Similar")
+        self.assertEqual(kwargs["params"]["UserId"], "user-id")
+        self.assertEqual(kwargs["params"]["Limit"], "20")
+        self.assertIn("Fields", kwargs["params"])
 
     def test_resolve_server_url_uses_public_info_probe(self):
         class Handler(BaseHTTPRequestHandler):

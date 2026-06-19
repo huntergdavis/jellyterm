@@ -26,8 +26,20 @@ class MediaItem:
     overview: str | None = None
     production_year: int | None = None
     runtime_ticks: int | None = None
+    official_rating: str | None = None
+    community_rating: float | None = None
+    critic_rating: float | None = None
+    premiere_date: str | None = None
+    end_date: str | None = None
     series_name: str | None = None
     season_name: str | None = None
+    album: str | None = None
+    album_artist: str | None = None
+    artists: tuple[str, ...] = ()
+    genres: tuple[str, ...] = ()
+    studios: tuple[str, ...] = ()
+    tags: tuple[str, ...] = ()
+    people: tuple[dict[str, Any], ...] = ()
     parent_index_number: int | None = None
     index_number: int | None = None
     child_count: int | None = None
@@ -48,8 +60,20 @@ class MediaItem:
             overview=data.get("Overview"),
             production_year=data.get("ProductionYear"),
             runtime_ticks=data.get("RunTimeTicks"),
+            official_rating=data.get("OfficialRating"),
+            community_rating=_optional_float(data.get("CommunityRating")),
+            critic_rating=_optional_float(data.get("CriticRating")),
+            premiere_date=data.get("PremiereDate"),
+            end_date=data.get("EndDate"),
             series_name=data.get("SeriesName"),
             season_name=data.get("SeasonName"),
+            album=data.get("Album"),
+            album_artist=data.get("AlbumArtist"),
+            artists=_string_tuple(data.get("Artists")) or _name_tuple(data.get("ArtistItems")),
+            genres=_string_tuple(data.get("Genres")),
+            studios=_name_tuple(data.get("Studios")),
+            tags=_string_tuple(data.get("Tags")),
+            people=_dict_tuple(data.get("People")),
             parent_index_number=data.get("ParentIndexNumber"),
             index_number=data.get("IndexNumber"),
             child_count=data.get("ChildCount"),
@@ -106,6 +130,38 @@ class MediaItem:
         if isinstance(value, (int, float)):
             return max(0, min(100, int(value)))
         return None
+
+
+def _string_tuple(values: Any) -> tuple[str, ...]:
+    if not isinstance(values, list):
+        return ()
+    return tuple(str(value) for value in values if value)
+
+
+def _name_tuple(values: Any) -> tuple[str, ...]:
+    if not isinstance(values, list):
+        return ()
+    names: list[str] = []
+    for value in values:
+        if isinstance(value, dict):
+            name = value.get("Name")
+            if name:
+                names.append(str(name))
+        elif value:
+            names.append(str(value))
+    return tuple(names)
+
+
+def _dict_tuple(values: Any) -> tuple[dict[str, Any], ...]:
+    if not isinstance(values, list):
+        return ()
+    return tuple(value for value in values if isinstance(value, dict))
+
+
+def _optional_float(value: Any) -> float | None:
+    if isinstance(value, (int, float)):
+        return float(value)
+    return None
 
 
 @dataclass(frozen=True)

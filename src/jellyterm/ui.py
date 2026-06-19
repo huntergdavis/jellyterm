@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import curses
+import queue
 import signal
 import subprocess
+import threading
 import time
 import urllib.parse
 from dataclasses import dataclass
@@ -60,8 +62,18 @@ class PlaybackSession:
     title: str
 
 
+@dataclass(frozen=True)
+class ItemDetails:
+    item: MediaItem
+    related: tuple[MediaItem, ...] = ()
+    error: str = ""
+
+
 PAGE_SIZE = DEFAULT_PAGE_SIZE
 PREFETCH_MARGIN = 15
+DETAIL_POLL_MS = 100
+DETAIL_TIMEOUT = 15.0
+DETAIL_CACHE_LIMIT = 256
 
 
 class CursesUI:
@@ -81,6 +93,20 @@ class CursesUI:
         self.item_scroll = 0
         self.active_pane = 1
         self.running = True
+        self.polling_input = False
+        self.detail_cache: dict[str, ItemDetails] = {}
+        self.detail_results: queue.Queue[tuple[str, ItemDetails]] = queue.Queue()
+        self.detail_lock = threading.Lock()
+        self.detail_event = threading.Event()
+        self.detail_stop = False
+        self.detail_requested_item: MediaItem | None = None
+        self.detail_requested_id = ""
+        self.detail_thread = threading.Thread(
+            target=self._detail_worker_loop,
+            name="jellyterm-details",
+            daemon=True,
+        )
+        self.detail_thread.start()
 
     def run(self) -> None:
         self._setup_curses()
@@ -88,13 +114,22 @@ class CursesUI:
         self.client = JellyfinClient(self.config)
         self.player = self._resolve_player_safely(self.config.player)
         self._load_sources()
+        self.polling_input = True
+        self._restore_input_timeout()
         try:
             while self.running:
+                self._drain_detail_results()
                 self._draw()
                 key = self.stdscr.getch()
+                self._drain_detail_results()
+                if key == -1:
+                    continue
                 self._handle_key(key)
         finally:
+            self.polling_input = False
+            self._restore_input_timeout()
             self._stop_active_playback()
+            self._stop_detail_worker()
 
     def _setup_curses(self) -> None:
         curses.curs_set(0)
@@ -104,6 +139,66 @@ class CursesUI:
         curses.init_pair(3, curses.COLOR_YELLOW, -1)
         curses.init_pair(4, curses.COLOR_RED, -1)
         self.stdscr.keypad(True)
+
+    def _restore_input_timeout(self) -> None:
+        self.stdscr.timeout(DETAIL_POLL_MS if self.polling_input else -1)
+
+    def _begin_modal_input(self) -> None:
+        self.stdscr.timeout(-1)
+
+    def _detail_worker_loop(self) -> None:
+        while True:
+            self.detail_event.wait()
+            with self.detail_lock:
+                if self.detail_stop:
+                    return
+                item = self.detail_requested_item
+                self.detail_event.clear()
+            if item is None or not item.id:
+                continue
+            details = self._load_item_details(item)
+            self.detail_results.put((item.id, details))
+
+    def _load_item_details(self, item: MediaItem) -> ItemDetails:
+        try:
+            client = JellyfinClient(self.config, timeout=DETAIL_TIMEOUT)
+            full_item = client.item(item.id)
+            related: tuple[MediaItem, ...] = ()
+            try:
+                related = tuple(client.similar_items(item.id, limit=6))
+            except Exception:
+                related = ()
+            return ItemDetails(full_item, related)
+        except Exception as exc:
+            return ItemDetails(item, error=str(exc))
+
+    def _stop_detail_worker(self) -> None:
+        with self.detail_lock:
+            self.detail_stop = True
+            self.detail_event.set()
+        self.detail_thread.join(timeout=0.2)
+
+    def _drain_detail_results(self) -> None:
+        while True:
+            try:
+                item_id, details = self.detail_results.get_nowait()
+            except queue.Empty:
+                return
+            if item_id in self.detail_cache:
+                del self.detail_cache[item_id]
+            self.detail_cache[item_id] = details
+            while len(self.detail_cache) > DETAIL_CACHE_LIMIT:
+                self.detail_cache.pop(next(iter(self.detail_cache)))
+            if item_id == self.detail_requested_id:
+                self.detail_requested_id = ""
+
+    def _request_item_details(self, item: MediaItem) -> None:
+        if not item.id or item.id in self.detail_cache or item.id == self.detail_requested_id:
+            return
+        with self.detail_lock:
+            self.detail_requested_item = item
+            self.detail_requested_id = item.id
+            self.detail_event.set()
 
     def _ensure_login(self) -> Config:
         if self.config.has_login:
@@ -392,6 +487,8 @@ class CursesUI:
         )
 
     def _handle_key(self, key: int) -> None:
+        if key == -1:
+            return
         if key in (ord("q"), 3):
             self.running = False
         elif key in (9, curses.KEY_RIGHT):
@@ -827,18 +924,136 @@ class CursesUI:
         if item is None:
             self._safe_addstr(y, x, "No item selected"[:width])
             return
-        lines = [
-            item_title(item),
-            item_subtitle(item),
-            "",
-        ]
-        if item.series_name and item.type == "Episode":
-            lines.append(item.series_name)
-        overview = clean_text(item.overview) or "No overview available."
-        lines.extend(wrap_lines(overview, width, max(1, height - len(lines))))
+        self._request_item_details(item)
+        details = self.detail_cache.get(item.id)
+        lines = self._detail_lines(item, details, width)
         for idx, line in enumerate(lines[:height]):
             attr = curses.A_BOLD if idx == 0 else curses.A_NORMAL
             self._safe_addstr(y + idx, x, line[:width], attr)
+
+    @staticmethod
+    def _detail_lines(selected: MediaItem, details: ItemDetails | None, width: int) -> list[str]:
+        item = details.item if details else selected
+        lines = [item_title(item)]
+        subtitle = item_subtitle(item)
+        if subtitle:
+            lines.append(subtitle)
+        metadata = CursesUI._metadata_lines(item, width)
+        if metadata:
+            lines.append("")
+            lines.extend(metadata)
+        overview = clean_text(item.overview)
+        if overview:
+            lines.append("")
+            lines.append("Overview")
+            lines.extend(wrap_lines(overview, width))
+        if details and details.related:
+            lines.append("")
+            lines.append("Related")
+            for related in details.related[:6]:
+                lines.extend(wrap_lines(f"- {item_title(related)}", width))
+        if details is None and selected.id:
+            lines.append("")
+            lines.append("Loading details...")
+        elif details and details.error:
+            lines.append("")
+            lines.extend(wrap_lines(f"Details unavailable: {details.error}", width))
+        elif len(lines) <= 2:
+            lines.append("")
+            lines.append("No details available from Jellyfin.")
+        return lines
+
+    @staticmethod
+    def _metadata_lines(item: MediaItem, width: int) -> list[str]:
+        lines: list[str] = []
+        CursesUI._append_labeled(lines, width, "Series", item.series_name)
+        CursesUI._append_labeled(lines, width, "Season", item.season_name)
+        CursesUI._append_labeled(lines, width, "Album", item.album)
+        album_artist = item.album_artist or CursesUI._join_values(CursesUI._raw_names(item, "AlbumArtists"), limit=3)
+        CursesUI._append_labeled(lines, width, "Album artist", album_artist)
+        CursesUI._append_labeled(lines, width, "Artists", CursesUI._join_values(item.artists, limit=4))
+        CursesUI._append_labeled(lines, width, "Directors", CursesUI._join_values(CursesUI._people_names(item, "Director"), limit=3))
+        CursesUI._append_labeled(lines, width, "Writers", CursesUI._join_values(CursesUI._people_names(item, "Writer"), limit=3))
+        CursesUI._append_labeled(lines, width, "Cast", CursesUI._join_values(CursesUI._people_names(item, "Actor"), limit=5))
+        CursesUI._append_labeled(lines, width, "Genres", CursesUI._join_values(item.genres, limit=4))
+        CursesUI._append_labeled(lines, width, "Studios", CursesUI._join_values(item.studios, limit=3))
+        CursesUI._append_labeled(lines, width, "Tags", CursesUI._join_values(item.tags, limit=4))
+        rating = CursesUI._rating_label(item)
+        CursesUI._append_labeled(lines, width, "Rating", rating)
+        CursesUI._append_labeled(lines, width, "Premiered", CursesUI._short_date(item.premiere_date))
+        status = ""
+        if item.raw:
+            status = str(item.raw.get("Status") or "")
+        CursesUI._append_labeled(lines, width, "Status", status)
+        return lines
+
+    @staticmethod
+    def _append_labeled(lines: list[str], width: int, label: str, value: str | None) -> None:
+        if not value:
+            return
+        lines.extend(wrap_lines(f"{label}: {value}", width))
+
+    @staticmethod
+    def _people_names(item: MediaItem, people_type: str) -> tuple[str, ...]:
+        names: list[str] = []
+        target_type = people_type.lower()
+        for person in item.people:
+            if str(person.get("Type") or "").lower() != target_type:
+                continue
+            name = person.get("Name")
+            if name:
+                names.append(str(name))
+        return tuple(names)
+
+    @staticmethod
+    def _raw_names(item: MediaItem, key: str) -> tuple[str, ...]:
+        if not item.raw:
+            return ()
+        values = item.raw.get(key)
+        if not isinstance(values, list):
+            return ()
+        names: list[str] = []
+        for value in values:
+            if isinstance(value, dict):
+                name = value.get("Name")
+                if name:
+                    names.append(str(name))
+            elif value:
+                names.append(str(value))
+        return tuple(names)
+
+    @staticmethod
+    def _join_values(values: tuple[str, ...] | list[str], limit: int) -> str:
+        unique: list[str] = []
+        seen: set[str] = set()
+        for value in values:
+            clean = str(value).strip()
+            if not clean or clean in seen:
+                continue
+            unique.append(clean)
+            seen.add(clean)
+        if not unique:
+            return ""
+        shown = unique[:limit]
+        suffix = f" +{len(unique) - limit}" if len(unique) > limit else ""
+        return ", ".join(shown) + suffix
+
+    @staticmethod
+    def _rating_label(item: MediaItem) -> str:
+        parts: list[str] = []
+        if item.official_rating:
+            parts.append(item.official_rating)
+        if item.community_rating is not None:
+            parts.append(f"{item.community_rating:.1f}/10")
+        if item.critic_rating is not None:
+            parts.append(f"{item.critic_rating:.0f}% critic")
+        return " | ".join(parts)
+
+    @staticmethod
+    def _short_date(value: str | None) -> str:
+        if not value:
+            return ""
+        return value[:10]
 
     def _prompt(self, title: str, default: str = "", *, secret: bool = False) -> str | None:
         height, width = self.stdscr.getmaxyx()
@@ -847,6 +1062,7 @@ class CursesUI:
         y = max(0, (height - box_h) // 2)
         x = max(0, (width - box_w) // 2)
         value = default
+        self._begin_modal_input()
         curses.curs_set(1)
         try:
             while True:
@@ -868,6 +1084,7 @@ class CursesUI:
                     value += key
         finally:
             curses.curs_set(0)
+            self._restore_input_timeout()
 
     def _menu(
         self,
@@ -878,62 +1095,74 @@ class CursesUI:
         formatter: Callable[[str], str] | None = None,
     ) -> str | None:
         formatter = formatter or (lambda value: value)
-        while True:
-            self._draw()
-            height, width = self.stdscr.getmaxyx()
-            box_w = min(64, width - 4)
-            box_h = min(len(choices) + 4, height - 4)
-            y = max(0, (height - box_h) // 2)
-            x = max(0, (width - box_w) // 2)
-            self._draw_box(y, x, box_h, box_w, title, True)
-            for idx, choice in enumerate(choices[: box_h - 4]):
-                attr = curses.color_pair(2) if idx == selected else curses.A_NORMAL
-                self._safe_addstr(y + 2 + idx, x + 2, formatter(choice)[: box_w - 4].ljust(box_w - 4), attr)
-            self.stdscr.refresh()
-            key = self.stdscr.getch()
-            if key in (curses.KEY_UP, ord("k")):
-                selected = max(0, selected - 1)
-            elif key in (curses.KEY_DOWN, ord("j")):
-                selected = min(len(choices) - 1, selected + 1)
-            elif key in (10, 13, curses.KEY_ENTER):
-                return choices[selected]
-            elif key == 27:
-                return None
+        self._begin_modal_input()
+        try:
+            while True:
+                self._draw()
+                height, width = self.stdscr.getmaxyx()
+                box_w = min(64, width - 4)
+                box_h = min(len(choices) + 4, height - 4)
+                y = max(0, (height - box_h) // 2)
+                x = max(0, (width - box_w) // 2)
+                self._draw_box(y, x, box_h, box_w, title, True)
+                for idx, choice in enumerate(choices[: box_h - 4]):
+                    attr = curses.color_pair(2) if idx == selected else curses.A_NORMAL
+                    self._safe_addstr(y + 2 + idx, x + 2, formatter(choice)[: box_w - 4].ljust(box_w - 4), attr)
+                self.stdscr.refresh()
+                key = self.stdscr.getch()
+                if key in (curses.KEY_UP, ord("k")):
+                    selected = max(0, selected - 1)
+                elif key in (curses.KEY_DOWN, ord("j")):
+                    selected = min(len(choices) - 1, selected + 1)
+                elif key in (10, 13, curses.KEY_ENTER):
+                    return choices[selected]
+                elif key == 27:
+                    return None
+        finally:
+            self._restore_input_timeout()
 
     def _popup_lines(self, title: str, lines: list[str]) -> None:
-        while True:
-            self._draw()
-            height, width = self.stdscr.getmaxyx()
-            box_w = min(max(len(line) for line in lines) + 6, width - 4)
-            box_h = min(len(lines) + 4, height - 4)
-            y = max(0, (height - box_h) // 2)
-            x = max(0, (width - box_w) // 2)
-            self._draw_box(y, x, box_h, box_w, title, True)
-            for idx, line in enumerate(lines[: box_h - 4]):
-                self._safe_addstr(y + 2 + idx, x + 2, line[: box_w - 4])
-            self._safe_addstr(y + box_h - 2, x + 2, "Press any key"[: box_w - 4], curses.A_DIM)
-            self.stdscr.refresh()
-            self.stdscr.getch()
-            return
+        self._begin_modal_input()
+        try:
+            while True:
+                self._draw()
+                height, width = self.stdscr.getmaxyx()
+                box_w = min(max(len(line) for line in lines) + 6, width - 4)
+                box_h = min(len(lines) + 4, height - 4)
+                y = max(0, (height - box_h) // 2)
+                x = max(0, (width - box_w) // 2)
+                self._draw_box(y, x, box_h, box_w, title, True)
+                for idx, line in enumerate(lines[: box_h - 4]):
+                    self._safe_addstr(y + 2 + idx, x + 2, line[: box_w - 4])
+                self._safe_addstr(y + box_h - 2, x + 2, "Press any key"[: box_w - 4], curses.A_DIM)
+                self.stdscr.refresh()
+                self.stdscr.getch()
+                return
+        finally:
+            self._restore_input_timeout()
 
     def _confirm_lines(self, title: str, lines: list[str]) -> bool:
-        while True:
-            self._draw()
-            height, width = self.stdscr.getmaxyx()
-            longest = max(len(line) for line in lines)
-            box_w = min(max(longest + 6, 48), width - 4)
-            box_h = min(len(lines) + 4, height - 4)
-            y = max(0, (height - box_h) // 2)
-            x = max(0, (width - box_w) // 2)
-            self._draw_box(y, x, box_h, box_w, title, True)
-            for idx, line in enumerate(lines[: box_h - 4]):
-                self._safe_addstr(y + 2 + idx, x + 2, line[: box_w - 4])
-            self.stdscr.refresh()
-            key = self.stdscr.getch()
-            if key in (10, 13, curses.KEY_ENTER):
-                return True
-            if key == 27:
-                return False
+        self._begin_modal_input()
+        try:
+            while True:
+                self._draw()
+                height, width = self.stdscr.getmaxyx()
+                longest = max(len(line) for line in lines)
+                box_w = min(max(longest + 6, 48), width - 4)
+                box_h = min(len(lines) + 4, height - 4)
+                y = max(0, (height - box_h) // 2)
+                x = max(0, (width - box_w) // 2)
+                self._draw_box(y, x, box_h, box_w, title, True)
+                for idx, line in enumerate(lines[: box_h - 4]):
+                    self._safe_addstr(y + 2 + idx, x + 2, line[: box_w - 4])
+                self.stdscr.refresh()
+                key = self.stdscr.getch()
+                if key in (10, 13, curses.KEY_ENTER):
+                    return True
+                if key == 27:
+                    return False
+        finally:
+            self._restore_input_timeout()
 
     def _message(self, message: str) -> None:
         self.status = message

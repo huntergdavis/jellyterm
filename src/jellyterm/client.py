@@ -23,26 +23,38 @@ MAX_PAGE_SIZE = 200
 
 ITEM_FIELDS = ",".join(
     [
+        "Album",
+        "AlbumArtist",
+        "AlbumArtists",
+        "ArtistItems",
+        "Artists",
         "ChildCount",
         "CommunityRating",
         "Container",
         "CriticRating",
         "DateCreated",
+        "EndDate",
         "Genres",
         "IndexNumber",
         "MediaSources",
         "MediaStreams",
+        "OfficialRating",
         "Overview",
         "ParentIndexNumber",
         "Path",
+        "People",
+        "PremiereDate",
         "PrimaryImageAspectRatio",
         "ProductionYear",
+        "ProviderIds",
         "RecursiveItemCount",
         "RunTimeTicks",
         "SeasonName",
         "SeriesId",
         "SeriesName",
         "SortName",
+        "Studios",
+        "Tags",
         "UserData",
     ]
 )
@@ -277,6 +289,20 @@ class JellyfinClient:
             params={"Fields": ITEM_FIELDS},
         )
         return MediaItem.from_api(data)
+
+    def similar_items(self, item_id: str, limit: int = 8) -> list[MediaItem]:
+        if not item_id:
+            return []
+        data = self._request_json(
+            "GET",
+            f"/Items/{urllib.parse.quote(item_id)}/Similar",
+            params={
+                "Fields": BROWSE_ITEM_FIELDS,
+                "Limit": str(max(1, min(limit, 20))),
+                "UserId": self.config.user_id,
+            },
+        )
+        return [MediaItem.from_api(item) for item in data.get("Items", [])]
 
     def items_page(
         self,

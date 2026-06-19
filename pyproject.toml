@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "jellyfin-tui"
+version = "0.1.0"
+description = "A terminal Jellyfin browser and external-player launcher for all media libraries."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+authors = [
+  { name = "jellyfin-tui contributors" }
+]
+keywords = ["jellyfin", "tui", "media", "video", "terminal"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console :: Curses",
+  "Intended Audience :: End Users/Desktop",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: Multimedia :: Video",
+]
+dependencies = []
+
+[project.scripts]
+jellyfin-tui = "jellyfin_tui.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

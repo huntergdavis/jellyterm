@@ -16,6 +16,9 @@ PLAYER_ALIASES = {
     "terminal": "mpv-terminal",
     "term": "mpv-terminal",
     "mpv-term": "mpv-terminal",
+    "kitty": "mpv-kitty",
+    "sixel": "mpv-sixel",
+    "tct": "mpv-tct",
     "system": "system",
     "xdg-open": "system",
     "open": "system",
@@ -30,6 +33,18 @@ VIDEO_MIME_TYPES = (
     "video/webm",
     "application/vnd.apple.mpegurl",
 )
+TERMINAL_VIDEO_OUTPUTS = {
+    "mpv-terminal": "auto",
+    "mpv-kitty": "kitty",
+    "mpv-sixel": "sixel",
+    "mpv-tct": "tct",
+}
+TERMINAL_GRAPHICS_HINTS = {
+    "GHOSTTY_RESOURCES_DIR",
+    "KONSOLE_VERSION",
+    "KITTY_WINDOW_ID",
+    "WEZTERM_EXECUTABLE",
+}
 
 
 @dataclass(frozen=True)
@@ -38,6 +53,7 @@ class PlayerBackend:
     command: str
     available: bool
     foreground: bool = False
+    terminal_vo: str = ""
 
 
 class PlayerError(RuntimeError):
@@ -83,9 +99,12 @@ def system_default_handler() -> str | None:
 
 def available_backend(name: str) -> PlayerBackend:
     normalized = normalize_player(name)
-    if normalized == "mpv-terminal":
+    if normalized in TERMINAL_VIDEO_OUTPUTS:
         command = shutil.which("mpv")
-        return PlayerBackend("mpv-terminal", command or "mpv", bool(command), foreground=True)
+        terminal_vo = TERMINAL_VIDEO_OUTPUTS[normalized]
+        if terminal_vo == "auto":
+            terminal_vo = terminal_video_output()
+        return PlayerBackend(normalized, command or "mpv", bool(command), foreground=True, terminal_vo=terminal_vo)
     if normalized == "system":
         opener = system_opener()
         return PlayerBackend("system", opener or "system", bool(opener or platform.system() == "Windows"))
@@ -109,16 +128,19 @@ def resolve_player(configured: str | None) -> PlayerBackend:
 
 
 def build_command(backend: PlayerBackend, target: PlaybackTarget) -> list[str]:
-    if backend.name == "mpv-terminal":
-        return [
+    if backend.name in TERMINAL_VIDEO_OUTPUTS:
+        driver = backend.terminal_vo or terminal_video_output()
+        command = [
             backend.command,
-            "--vo=tct",
+            f"--vo={driver}",
             "--profile=sw-fast",
             "--force-window=no",
             "--term-osd-bar",
             f"--force-media-title={target.title}",
-            target.url,
         ]
+        command.extend(_terminal_vo_options(driver))
+        command.append(target.url)
+        return command
     if backend.name == "mpv":
         return [
             backend.command,
@@ -173,6 +195,35 @@ def run_foreground(backend: PlayerBackend, target: PlaybackTarget) -> int:
     except OSError as exc:
         raise PlayerError(f"Could not launch {backend.name}: {exc}") from exc
     return completed.returncode
+
+
+def terminal_video_output() -> str:
+    configured = os.environ.get("JELLYTERM_MPV_VO", "").strip().lower()
+    if configured in {"kitty", "sixel", "tct"}:
+        return configured
+    term = os.environ.get("TERM", "").lower()
+    if "xterm-kitty" in term:
+        return "kitty"
+    if any(os.environ.get(name) for name in TERMINAL_GRAPHICS_HINTS):
+        return "kitty"
+    return "tct"
+
+
+def _terminal_vo_options(driver: str) -> list[str]:
+    if driver == "kitty":
+        return [
+            "--vo-kitty-alt-screen=yes",
+            "--vo-kitty-config-clear=yes",
+        ]
+    if driver == "sixel":
+        return [
+            "--vo-sixel-buffered=yes",
+            "--vo-sixel-dither=fs",
+        ]
+    return [
+        "--vo-tct-algo=half-blocks",
+        "--vo-tct-buffering=frame",
+    ]
 
 
 def stop(process: subprocess.Popen[bytes], timeout: float = 1.5) -> None:

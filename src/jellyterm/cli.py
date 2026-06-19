@@ -11,7 +11,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Browse Jellyfin from the terminal.")
     parser.add_argument(
         "--player",
-        help="Override player backend: auto, mpv-terminal, vlc, system, mpv, gst-play-1.0, ffplay",
+        help=(
+            "Override player backend: auto, mpv-terminal, mpv-kitty, mpv-sixel, "
+            "mpv-tct, vlc, system, mpv, gst-play-1.0, ffplay"
+        ),
     )
     parser.add_argument("--server", help="Set and cache Jellyfin server URL")
     parser.add_argument("--reset-login", action="store_true", help="Forget the saved token and show the login menu")

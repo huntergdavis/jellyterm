@@ -81,12 +81,23 @@ This prompts locally for server, username, and password. It prints request shape
 
 Auto mode tries `mpv-terminal` first, then VLC, the system media handler, plain `mpv`, GStreamer `gst-play-1.0`, and finally `ffplay`.
 
-`mpv-terminal` temporarily hands the terminal from curses to `mpv`, uses terminal video output, and restores the jellyterm interface when playback exits. Audio-only items use the same foreground mpv controls without video rendering.
+`mpv-terminal` temporarily hands the terminal from curses to `mpv`, uses terminal video output, and restores the jellyterm interface when playback exits. In Konsole and kitty-capable terminals it uses mpv's `kitty` terminal graphics output for much better video than text-block mode. Audio-only items use the same foreground mpv controls without video rendering.
+
+If auto-detection chooses poorly, force a terminal renderer:
+
+```sh
+JELLYTERM_MPV_VO=kitty jellyterm
+JELLYTERM_MPV_VO=sixel jellyterm
+JELLYTERM_MPV_VO=tct jellyterm
+```
 
 Override it with:
 
 ```sh
 jellyterm --player mpv-terminal
+jellyterm --player mpv-kitty
+jellyterm --player mpv-sixel
+jellyterm --player mpv-tct
 jellyterm --player vlc
 jellyterm --player system
 JELLYTERM_PLAYER=mpv jellyterm

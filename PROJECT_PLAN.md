@@ -36,7 +36,7 @@ This plan keeps the current local hardening work separate from the later GitHub 
 ## Phase 4: setupkde Integration After Signoff
 
 - Update the setupkde repository to clone or update this repo into a stable local path, such as `$HOME/src/jellyterm`.
-- Call `scripts/install.sh --install-system-packages --player mpv-terminal` or the agreed player set.
+- Call `scripts/install.sh`; no flags are required for the default `mpv-terminal` system package install.
 - Add a KDE launcher desktop entry that runs `scripts/run.sh` in Konsole or the configured terminal.
 - Install an icon under the user icon directory or reuse a packaged asset once we add one.
 - Add idempotence checks so rerunning setupkde updates the checkout and refreshes the venv without duplicating launchers.

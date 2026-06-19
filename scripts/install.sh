@@ -7,7 +7,7 @@ SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)"
 VENV_DIR="${JELLYTERM_VENV:-${JELLYFIN_TUI_VENV:-$PROJECT_ROOT/.venv}}"
 
-INSTALL_SYSTEM_PACKAGES=0
+INSTALL_SYSTEM_PACKAGES=1
 ASSUME_YES=0
 RUN_TESTS=0
 PLAYER_SET="mpv-terminal"
@@ -17,10 +17,11 @@ usage() {
 Usage: scripts/install.sh [options]
 
 Creates a local virtual environment and installs jellyterm from this checkout.
-It can also install system prerequisites after an explicit prompt.
+It installs system prerequisites by default after a prompt.
 
 Options:
-  --install-system-packages  Prompt to install OS packages with apt/dnf/pacman/zypper/brew.
+  --skip-system-packages     Do not install OS packages; only create/update the Python venv.
+  --install-system-packages  Kept for compatibility; system package install is already the default.
   --player auto|mpv-terminal|mpv|vlc|gstreamer|ffplay|system|all
                              Choose which player packages to install when OS package install is enabled.
                              Default: mpv-terminal, which installs mpv for in-terminal playback.
@@ -81,9 +82,9 @@ confirm() {
     return 0
   fi
   local answer
-  read -r -p "$prompt [y/N] " answer
+  read -r -p "$prompt [Y/n] " answer
   case "$answer" in
-    y|Y|yes|YES) return 0 ;;
+    ""|y|Y|yes|YES) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -229,7 +230,7 @@ install_system_packages() {
 }
 
 check_python() {
-  have python3 || fail "python3 is missing. Re-run with --install-system-packages or install Python 3.11+ manually."
+  have python3 || fail "python3 is missing. Install Python 3.11+ manually or re-run without --skip-system-packages."
   python3 - <<'PY' || fail "Python 3.11 or newer is required."
 import sys
 raise SystemExit(0 if sys.version_info >= (3, 11) else 1)
@@ -283,6 +284,7 @@ report_players() {
 while [[ "$#" -gt 0 ]]; do
   case "$1" in
     --install-system-packages) INSTALL_SYSTEM_PACKAGES=1 ;;
+    --skip-system-packages) INSTALL_SYSTEM_PACKAGES=0 ;;
     --yes) ASSUME_YES=1 ;;
     --run-tests) RUN_TESTS=1 ;;
     --player)
@@ -315,7 +317,7 @@ fi
 if [[ "$INSTALL_SYSTEM_PACKAGES" -eq 1 ]]; then
   install_system_packages "$(detect_package_manager)"
 else
-  log "Skipping OS package install. Use --install-system-packages to let this script prompt for prerequisites."
+  log "Skipping OS package install because --skip-system-packages was provided."
 fi
 
 check_python

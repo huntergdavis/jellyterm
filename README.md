@@ -40,16 +40,18 @@ Recommended local workflow:
 ./scripts/run.sh
 ```
 
-To let the installer prompt for OS packages:
+The installer prompts to install OS packages by default and targets `mpv-terminal`, which installs `mpv` for in-terminal audio/video playback.
+
+For a Python-only development install without OS packages:
 
 ```sh
-./scripts/install.sh --install-system-packages --player mpv-terminal
+./scripts/install.sh --skip-system-packages
 ```
 
-The installer defaults to installing `mpv` for in-terminal audio/video playback:
+To install a different backend package set:
 
 ```sh
-./scripts/install.sh --install-system-packages
+./scripts/install.sh --player vlc
 ```
 
 Manual workflow:

@@ -5,45 +5,46 @@ umask 077
 
 SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)"
-VENV_DIR="${JELLYFIN_TUI_VENV:-$PROJECT_ROOT/.venv}"
+VENV_DIR="${JELLYTERM_VENV:-${JELLYFIN_TUI_VENV:-$PROJECT_ROOT/.venv}}"
 
 INSTALL_SYSTEM_PACKAGES=0
 ASSUME_YES=0
 RUN_TESTS=0
-PLAYER_SET="vlc"
+PLAYER_SET="mpv-terminal"
 
 usage() {
   cat <<'EOF'
 Usage: scripts/install.sh [options]
 
-Creates a local virtual environment and installs jellyfin-tui from this checkout.
+Creates a local virtual environment and installs jellyterm from this checkout.
 It can also install system prerequisites after an explicit prompt.
 
 Options:
   --install-system-packages  Prompt to install OS packages with apt/dnf/pacman/zypper/brew.
-  --player auto|mpv|vlc|gstreamer|ffplay|system|all
+  --player auto|mpv-terminal|mpv|vlc|gstreamer|ffplay|system|all
                              Choose which player packages to install when OS package install is enabled.
-                             Default: vlc.
+                             Default: mpv-terminal, which installs mpv for in-terminal playback.
   --yes                      Do not prompt before installing OS packages.
   --run-tests                Run the unit test suite after install.
   -h, --help                 Show this help.
 
 Environment:
-  JELLYFIN_TUI_VENV          Override the venv path. Default: ./.venv
-  JELLYFIN_TUI_ALLOW_ROOT=1  Allow running this installer as root. Not recommended.
+  JELLYTERM_VENV          Override the venv path. Default: ./.venv
+  JELLYTERM_ALLOW_ROOT=1  Allow running this installer as root. Not recommended.
+  Legacy JELLYFIN_TUI_VENV is still honored when JELLYTERM_VENV is unset.
 EOF
 }
 
 log() {
-  printf '[jellyfin-tui install] %s\n' "$*"
+  printf '[jellyterm install] %s\n' "$*"
 }
 
 warn() {
-  printf '[jellyfin-tui install] warning: %s\n' "$*" >&2
+  printf '[jellyterm install] warning: %s\n' "$*" >&2
 }
 
 fail() {
-  printf '[jellyfin-tui install] error: %s\n' "$*" >&2
+  printf '[jellyterm install] error: %s\n' "$*" >&2
   exit 1
 }
 
@@ -52,12 +53,13 @@ have() {
 }
 
 backend_commands() {
+  printf '%s\n' mpv
   printf '%s\n' vlc
   case "$(uname -s)" in
     Darwin) printf '%s\n' open ;;
     Linux) printf '%s\n' xdg-open ;;
   esac
-  printf '%s\n' mpv gst-play-1.0 ffplay
+  printf '%s\n' gst-play-1.0 ffplay
 }
 
 system_default_video_handler() {
@@ -121,7 +123,8 @@ package_list_for() {
     apt)
       packages=(python3 python3-venv python3-pip ca-certificates)
       case "$player" in
-        auto) packages+=(vlc xdg-utils) ;;
+        auto) packages+=(mpv xdg-utils) ;;
+        mpv-terminal) packages+=(mpv) ;;
         mpv) packages+=(mpv) ;;
         vlc) packages+=(vlc) ;;
         gstreamer) packages+=(gstreamer1.0-tools) ;;
@@ -133,7 +136,8 @@ package_list_for() {
     dnf)
       packages=(python3 python3-pip ca-certificates)
       case "$player" in
-        auto) packages+=(vlc xdg-utils) ;;
+        auto) packages+=(mpv xdg-utils) ;;
+        mpv-terminal) packages+=(mpv) ;;
         mpv) packages+=(mpv) ;;
         vlc) packages+=(vlc) ;;
         gstreamer) packages+=(gstreamer1-plugins-base-tools) ;;
@@ -145,7 +149,8 @@ package_list_for() {
     pacman)
       packages=(python python-pip ca-certificates)
       case "$player" in
-        auto) packages+=(vlc xdg-utils) ;;
+        auto) packages+=(mpv xdg-utils) ;;
+        mpv-terminal) packages+=(mpv) ;;
         mpv) packages+=(mpv) ;;
         vlc) packages+=(vlc) ;;
         gstreamer) packages+=(gst-plugins-base) ;;
@@ -157,7 +162,8 @@ package_list_for() {
     zypper)
       packages=(python3 python3-pip python3-venv ca-certificates)
       case "$player" in
-        auto) packages+=(vlc xdg-utils) ;;
+        auto) packages+=(mpv xdg-utils) ;;
+        mpv-terminal) packages+=(mpv) ;;
         mpv) packages+=(mpv) ;;
         vlc) packages+=(vlc) ;;
         gstreamer) packages+=(gstreamer-utils) ;;
@@ -169,7 +175,8 @@ package_list_for() {
     brew)
       packages=(python)
       case "$player" in
-        auto) packages+=(vlc) ;;
+        auto) packages+=(mpv) ;;
+        mpv-terminal) packages+=(mpv) ;;
         mpv) packages+=(mpv) ;;
         vlc) packages+=(vlc) ;;
         gstreamer) packages+=(gstreamer) ;;
@@ -239,12 +246,13 @@ create_or_update_venv() {
   log "Creating/updating venv at $VENV_DIR"
   python3 -m venv "$VENV_DIR"
   "$VENV_DIR/bin/python" -m pip install --upgrade pip setuptools
+  "$VENV_DIR/bin/python" -m pip uninstall -y jellyfin-tui >/dev/null 2>&1 || true
   "$VENV_DIR/bin/python" -m pip install -e "$PROJECT_ROOT"
 }
 
 smoke_test() {
   log "Running CLI smoke test"
-  "$VENV_DIR/bin/jellyfin-tui" --help >/dev/null
+  "$VENV_DIR/bin/jellyterm" --help >/dev/null
   if [[ "$RUN_TESTS" -eq 1 ]]; then
     log "Running unit tests"
     PYTHONPATH="$PROJECT_ROOT/src" "$VENV_DIR/bin/python" -m unittest discover -s "$PROJECT_ROOT/tests"
@@ -268,7 +276,7 @@ report_players() {
     fi
   done < <(backend_commands)
   if [[ "$found" -eq 0 ]]; then
-    warn "no supported playback backend found. Install vlc, mpv, gst-play-1.0, ffplay, or xdg-open."
+    warn "no supported playback backend found. Install mpv, vlc, gst-play-1.0, ffplay, or xdg-open."
   fi
 }
 
@@ -282,7 +290,7 @@ while [[ "$#" -gt 0 ]]; do
       [[ "$#" -gt 0 ]] || fail "--player requires a value."
       PLAYER_SET="$1"
       case "$PLAYER_SET" in
-        auto|mpv|vlc|gstreamer|ffplay|system|all) ;;
+        auto|mpv-terminal|mpv|vlc|gstreamer|ffplay|system|all) ;;
         *) fail "unsupported player package set: $PLAYER_SET" ;;
       esac
       ;;
@@ -297,7 +305,8 @@ while [[ "$#" -gt 0 ]]; do
   shift
 done
 
-if [[ "${EUID:-$(id -u)}" -eq 0 && "${JELLYFIN_TUI_ALLOW_ROOT:-0}" != "1" ]]; then
+ALLOW_ROOT="${JELLYTERM_ALLOW_ROOT:-${JELLYFIN_TUI_ALLOW_ROOT:-0}}"
+if [[ "${EUID:-$(id -u)}" -eq 0 && "$ALLOW_ROOT" != "1" ]]; then
   fail "do not run this installer as root. Use your normal user; the script will ask for sudo only for OS packages."
 fi
 

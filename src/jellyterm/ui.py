@@ -17,7 +17,7 @@ from .client import (
 )
 from .config import Config, new_device_id, save_config
 from .formatting import clean_text, item_subtitle, item_title, wrap_lines
-from .models import Library, MediaItem, MediaPage
+from .models import Library, MediaItem, MediaPage, PlaybackTarget
 from .players import (
     AUTO_ORDER,
     PlayerBackend,
@@ -26,6 +26,7 @@ from .players import (
     launch,
     normalize_player,
     resolve_player,
+    run_foreground,
     stop,
     system_default_handler,
 )
@@ -127,7 +128,7 @@ class CursesUI:
             ]
             self.stdscr.erase()
             height, width = self.stdscr.getmaxyx()
-            title = "jellyfin-tui login"
+            title = "jellyterm login"
             self._center_text(1, title, curses.A_BOLD | curses.color_pair(1))
             server = self.config.server_url or "not set"
             self._safe_addstr(3, 4, f"Server: {server}", curses.A_BOLD)
@@ -526,6 +527,9 @@ class CursesUI:
                 tls_fingerprint=self.config.tls_fingerprint,
             )
             local_target = proxy.start()
+            if self.player.foreground:
+                self._play_foreground(proxy, local_target, target.title)
+                return
             process = launch(self.player, local_target)
             self.active_playback = PlaybackSession(proxy, process, target.title)
             self.status = f"Playing with {self.player.name}: {target.title}"
@@ -536,6 +540,32 @@ class CursesUI:
                 except OSError:
                     pass
             self.status = str(exc)
+
+    def _play_foreground(self, proxy: StreamProxy, target: PlaybackTarget, title: str) -> None:
+        self.status = f"Playing with {self.player.name}: {title}"
+        self.stdscr.refresh()
+        return_code = 0
+        try:
+            curses.def_prog_mode()
+            curses.endwin()
+            return_code = run_foreground(self.player, target)
+        finally:
+            try:
+                proxy.close()
+            except OSError:
+                pass
+            curses.reset_prog_mode()
+            self.stdscr.keypad(True)
+            try:
+                curses.curs_set(0)
+            except curses.error:
+                pass
+            self.stdscr.clear()
+            self.stdscr.refresh()
+        if return_code:
+            self.status = f"{self.player.name} exited with status {return_code}."
+        else:
+            self.status = f"Finished playing: {title}"
 
     def _go_back(self) -> None:
         if self.context_stack:

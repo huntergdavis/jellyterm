@@ -10,7 +10,8 @@ from getpass import getuser
 from pathlib import Path
 
 
-APP_NAME = "jellyfin-tui"
+APP_NAME = "jellyterm"
+LEGACY_APP_NAME = "jellyfin-tui"
 DEFAULT_JELLYFIN_PORT = 8096
 
 
@@ -31,18 +32,30 @@ class Config:
 
 
 def config_dir() -> Path:
+    return _config_dir(APP_NAME)
+
+
+def legacy_config_dir() -> Path:
+    return _config_dir(LEGACY_APP_NAME)
+
+
+def _config_dir(app_name: str) -> Path:
     root = os.environ.get("XDG_CONFIG_HOME")
     if root:
-        return Path(root) / APP_NAME
-    return Path.home() / ".config" / APP_NAME
+        return Path(root) / app_name
+    return Path.home() / ".config" / app_name
 
 
 def config_path() -> Path:
     return config_dir() / "config.toml"
 
 
+def legacy_config_path() -> Path:
+    return legacy_config_dir() / "config.toml"
+
+
 def load_config(path: Path | None = None) -> Config:
-    path = path or config_path()
+    path = path or _load_config_path()
     if not path.exists():
         return Config(device_id=default_device_id())
     with path.open("rb") as handle:
@@ -95,8 +108,18 @@ def default_device_id() -> str:
 
 
 def resolve_device_id() -> str:
-    seed = f"{socket.gethostname()}:{getuser()}:jellyfin-tui"
+    seed = f"{socket.gethostname()}:{getuser()}:jellyterm"
     return str(uuid.uuid5(uuid.NAMESPACE_DNS, seed))
+
+
+def _load_config_path() -> Path:
+    path = config_path()
+    if path.exists():
+        return path
+    legacy_path = legacy_config_path()
+    if legacy_path.exists():
+        return legacy_path
+    return path
 
 
 def new_device_id() -> str:

@@ -2,8 +2,15 @@ import tempfile
 import unittest
 import stat
 from pathlib import Path
+from unittest.mock import patch
 
-from jellyfin_tui.config import Config, load_config, normalize_server_url, save_config, server_url_candidates
+from jellyterm.config import (
+    Config,
+    load_config,
+    normalize_server_url,
+    save_config,
+    server_url_candidates,
+)
 
 
 class ConfigTests(unittest.TestCase):
@@ -62,6 +69,17 @@ class ConfigTests(unittest.TestCase):
 
         self.assertEqual(file_mode, 0o600)
         self.assertEqual(dir_mode, 0o700)
+
+    def test_load_config_falls_back_to_legacy_jellyfin_tui_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            legacy_path = Path(tmp) / "jellyfin-tui" / "config.toml"
+            save_config(Config(server_url="http://legacy", token="token"), legacy_path)
+
+            with patch.dict("os.environ", {"XDG_CONFIG_HOME": tmp}):
+                loaded = load_config()
+
+        self.assertEqual(loaded.server_url, "http://legacy")
+        self.assertEqual(loaded.token, "token")
 
 
 if __name__ == "__main__":

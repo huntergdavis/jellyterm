@@ -13,13 +13,16 @@ from .models import PlaybackTarget
 PLAYER_ALIASES = {
     "gstreamer": "gst-play-1.0",
     "gst": "gst-play-1.0",
+    "terminal": "mpv-terminal",
+    "term": "mpv-terminal",
+    "mpv-term": "mpv-terminal",
     "system": "system",
     "xdg-open": "system",
     "open": "system",
     "start": "system",
 }
 
-AUTO_ORDER = ["vlc", "system", "mpv", "gst-play-1.0", "ffplay"]
+AUTO_ORDER = ["mpv-terminal", "vlc", "system", "mpv", "gst-play-1.0", "ffplay"]
 VIDEO_MIME_TYPES = (
     "video/mp4",
     "video/x-matroska",
@@ -34,6 +37,7 @@ class PlayerBackend:
     name: str
     command: str
     available: bool
+    foreground: bool = False
 
 
 class PlayerError(RuntimeError):
@@ -79,6 +83,9 @@ def system_default_handler() -> str | None:
 
 def available_backend(name: str) -> PlayerBackend:
     normalized = normalize_player(name)
+    if normalized == "mpv-terminal":
+        command = shutil.which("mpv")
+        return PlayerBackend("mpv-terminal", command or "mpv", bool(command), foreground=True)
     if normalized == "system":
         opener = system_opener()
         return PlayerBackend("system", opener or "system", bool(opener or platform.system() == "Windows"))
@@ -87,7 +94,7 @@ def available_backend(name: str) -> PlayerBackend:
 
 
 def resolve_player(configured: str | None) -> PlayerBackend:
-    env_player = os.environ.get("JELLYFIN_TUI_PLAYER")
+    env_player = os.environ.get("JELLYTERM_PLAYER") or os.environ.get("JELLYFIN_TUI_PLAYER")
     requested = normalize_player(env_player or configured or "auto")
     if requested != "auto":
         backend = available_backend(requested)
@@ -98,10 +105,20 @@ def resolve_player(configured: str | None) -> PlayerBackend:
         backend = available_backend(candidate)
         if backend.available:
             return backend
-    raise PlayerError("No supported player found. Install vlc, mpv, gst-play-1.0, ffplay, or xdg-open.")
+    raise PlayerError("No supported player found. Install mpv, vlc, gst-play-1.0, ffplay, or xdg-open.")
 
 
 def build_command(backend: PlayerBackend, target: PlaybackTarget) -> list[str]:
+    if backend.name == "mpv-terminal":
+        return [
+            backend.command,
+            "--vo=tct",
+            "--profile=sw-fast",
+            "--force-window=no",
+            "--term-osd-bar",
+            f"--force-media-title={target.title}",
+            target.url,
+        ]
     if backend.name == "mpv":
         return [
             backend.command,
@@ -147,6 +164,15 @@ def launch(backend: PlayerBackend, target: PlaybackTarget) -> subprocess.Popen[b
         )
     except OSError as exc:
         raise PlayerError(f"Could not launch {backend.name}: {exc}") from exc
+
+
+def run_foreground(backend: PlayerBackend, target: PlaybackTarget) -> int:
+    command = build_command(backend, target)
+    try:
+        completed = subprocess.run(command, check=False)
+    except OSError as exc:
+        raise PlayerError(f"Could not launch {backend.name}: {exc}") from exc
+    return completed.returncode
 
 
 def stop(process: subprocess.Popen[bytes], timeout: float = 1.5) -> None:

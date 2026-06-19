@@ -15,7 +15,7 @@ from .config import Config, load_config, normalize_server_url, resolve_device_id
 
 def diagnose_login() -> int:
     config = load_config()
-    print("jellyfin-tui login diagnostic")
+    print("jellyterm login diagnostic")
     print("No passwords or tokens are printed by this command.")
     print()
 
@@ -132,7 +132,7 @@ def _request(
     body = None
     headers = {
         "Accept": "application/json",
-        "User-Agent": f"jellyfin-tui/{__version__}",
+        "User-Agent": f"jellyterm/{__version__}",
     }
     headers.update(_authorization_headers(config, authenticated))
     if authenticated and config.token:
@@ -159,7 +159,7 @@ def _request(
 def _authorization_headers(config: Config, include_token: bool) -> dict[str, str]:
     device = device_name()
     parts = {
-        "Client": "jellyfin-tui",
+        "Client": "jellyterm",
         "Device": device,
         "DeviceId": config.device_id or resolve_device_id(),
         "Version": __version__,

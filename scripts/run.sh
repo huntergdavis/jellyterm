@@ -4,16 +4,16 @@ IFS=$'\n\t'
 
 SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)"
-VENV_DIR="${JELLYFIN_TUI_VENV:-$PROJECT_ROOT/.venv}"
-APP="$VENV_DIR/bin/jellyfin-tui"
+VENV_DIR="${JELLYTERM_VENV:-${JELLYFIN_TUI_VENV:-$PROJECT_ROOT/.venv}}"
+APP="$VENV_DIR/bin/jellyterm"
 
 fail() {
-  printf '[jellyfin-tui run] error: %s\n' "$*" >&2
+  printf '[jellyterm run] error: %s\n' "$*" >&2
   exit 1
 }
 
 warn() {
-  printf '[jellyfin-tui run] warning: %s\n' "$*" >&2
+  printf '[jellyterm run] warning: %s\n' "$*" >&2
 }
 
 have() {
@@ -21,24 +21,26 @@ have() {
 }
 
 backend_commands() {
+  printf '%s\n' mpv
   printf '%s\n' vlc
   case "$(uname -s)" in
     Darwin) printf '%s\n' open ;;
     Linux) printf '%s\n' xdg-open ;;
   esac
-  printf '%s\n' mpv gst-play-1.0 ffplay
+  printf '%s\n' gst-play-1.0 ffplay
 }
 
 usage() {
   cat <<'EOF'
-Usage: scripts/run.sh [jellyfin-tui options]
+Usage: scripts/run.sh [jellyterm options]
 
-Runs the jellyfin-tui executable installed into the local virtual environment.
+Runs the jellyterm executable installed into the local virtual environment.
 Run scripts/install.sh first.
 
 Environment:
-  JELLYFIN_TUI_VENV          Override the venv path. Default: ./.venv
-  JELLYFIN_TUI_ALLOW_ROOT=1  Allow running as root. Not recommended.
+  JELLYTERM_VENV          Override the venv path. Default: ./.venv
+  JELLYTERM_ALLOW_ROOT=1  Allow running as root. Not recommended.
+  Legacy JELLYFIN_TUI_VENV is still honored when JELLYTERM_VENV is unset.
 EOF
 }
 
@@ -51,14 +53,15 @@ if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
   exit 0
 fi
 
-if [[ "${EUID:-$(id -u)}" -eq 0 && "${JELLYFIN_TUI_ALLOW_ROOT:-0}" != "1" ]]; then
+ALLOW_ROOT="${JELLYTERM_ALLOW_ROOT:-${JELLYFIN_TUI_ALLOW_ROOT:-0}}"
+if [[ "${EUID:-$(id -u)}" -eq 0 && "$ALLOW_ROOT" != "1" ]]; then
   fail "refusing to run as root. Run as your normal desktop user so config and player processes stay user-owned."
 fi
 
 [[ -x "$APP" ]] || fail "app is not installed at $APP. Run scripts/install.sh first."
 
 if [[ ! -t 0 || ! -t 1 ]]; then
-  fail "jellyfin-tui needs an interactive terminal."
+  fail "jellyterm needs an interactive terminal."
 fi
 
 if [[ -z "${TERM:-}" || "${TERM:-}" == "dumb" ]]; then
@@ -74,7 +77,7 @@ while IFS= read -r command; do
 done < <(backend_commands)
 
 if [[ "$player_found" -eq 0 ]]; then
-  warn "no supported media backend found. Playback will not work until you install vlc, mpv, gst-play-1.0, ffplay, or xdg-open."
+  warn "no supported media backend found. Playback will not work until you install mpv, vlc, gst-play-1.0, ffplay, or xdg-open."
 fi
 
 exec "$APP" "$@"

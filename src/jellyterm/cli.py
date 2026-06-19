@@ -9,7 +9,10 @@ from .ui import run_curses
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Browse Jellyfin from the terminal.")
-    parser.add_argument("--player", help="Override player backend: auto, vlc, system, mpv, gst-play-1.0, ffplay")
+    parser.add_argument(
+        "--player",
+        help="Override player backend: auto, mpv-terminal, vlc, system, mpv, gst-play-1.0, ffplay",
+    )
     parser.add_argument("--server", help="Set and cache Jellyfin server URL")
     parser.add_argument("--reset-login", action="store_true", help="Forget the saved token and show the login menu")
     parser.add_argument("--diagnose-login", action="store_true", help="Run a local sanitized login diagnostic")

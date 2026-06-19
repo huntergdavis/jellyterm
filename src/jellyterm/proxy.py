@@ -55,7 +55,7 @@ class StreamProxy:
     def start(self) -> PlaybackTarget:
         self._thread = threading.Thread(
             target=self._server.serve_forever,
-            name="jellyfin-tui-stream-proxy",
+            name="jellyterm-stream-proxy",
             daemon=True,
         )
         self._thread.start()

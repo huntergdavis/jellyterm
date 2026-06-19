@@ -1,4 +1,4 @@
-# jellyfin-tui Signoff And Release Plan
+# jellyterm Signoff And Release Plan
 
 This plan keeps the current local hardening work separate from the later GitHub and setupkde integration work.
 
@@ -11,7 +11,7 @@ This plan keeps the current local hardening work separate from the later GitHub 
 - For self-signed HTTPS, use `TLS / Certificate` > `Trust current HTTPS certificate`, verify the displayed fingerprint through an out-of-band channel if possible, then log in.
 - Confirm library browsing works for movies, shows, music, and mixed folders.
 - Confirm a very large music library opens quickly and loads additional pages while scrolling.
-- Confirm playback works with the desired backend. Prefer VLC for the default install; system handlers, `mpv`, GStreamer, and `ffplay` are fallbacks.
+- Confirm playback works with the desired backend. Prefer `mpv-terminal` for the default install; VLC, system handlers, plain `mpv`, GStreamer, and `ffplay` are fallbacks.
 - Confirm starting a second movie stops the previous active stream instead of leaving two local proxy streams running.
 - Confirm the TUI must stay open during playback because the token-hiding loopback proxy lives in the app process.
 
@@ -35,8 +35,8 @@ This plan keeps the current local hardening work separate from the later GitHub 
 
 ## Phase 4: setupkde Integration After Signoff
 
-- Update the setupkde repository to clone or update this repo into a stable local path, such as `$HOME/src/jellyfin-tui`.
-- Call `scripts/install.sh --install-system-packages --player mpv` or the agreed player set.
+- Update the setupkde repository to clone or update this repo into a stable local path, such as `$HOME/src/jellyterm`.
+- Call `scripts/install.sh --install-system-packages --player mpv-terminal` or the agreed player set.
 - Add a KDE launcher desktop entry that runs `scripts/run.sh` in Konsole or the configured terminal.
 - Install an icon under the user icon directory or reuse a packaged asset once we add one.
 - Add idempotence checks so rerunning setupkde updates the checkout and refreshes the venv without duplicating launchers.

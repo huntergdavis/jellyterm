@@ -1,7 +1,7 @@
 import unittest
 
-from jellyfin_tui.models import MediaItem, PlaybackTarget
-from jellyfin_tui.proxy import StreamProxy
+from jellyterm.models import MediaItem, PlaybackTarget
+from jellyterm.proxy import StreamProxy
 
 
 class ProxyTests(unittest.TestCase):

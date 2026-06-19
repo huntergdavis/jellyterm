@@ -501,7 +501,7 @@ class JellyfinClient:
         body = None
         headers = {
             "Accept": "application/json",
-            "User-Agent": f"jellyfin-tui/{__version__}",
+            "User-Agent": f"jellyterm/{__version__}",
         }
         headers.update(self._authorization_headers(authenticated, style=auth_style))
         if authenticated and self.config.token:
@@ -573,7 +573,7 @@ class JellyfinClient:
         device = device_name()
         device_id = self._device_id()
         parts = {
-            "Client": "jellyfin-tui",
+            "Client": "jellyterm",
             "Device": device,
             "DeviceId": device_id,
             "Version": __version__,
@@ -593,7 +593,7 @@ class JellyfinClient:
         return {
             "Authorization": header,
             "X-Emby-Authorization": header,
-            "X-Emby-Client": "jellyfin-tui",
+            "X-Emby-Client": "jellyterm",
             "X-Emby-Device-Name": device,
             "X-Emby-Device-Id": device_id,
             "X-Emby-Client-Version": __version__,

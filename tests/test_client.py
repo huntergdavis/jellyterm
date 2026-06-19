@@ -5,9 +5,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 from unittest.mock import patch
 
-from jellyfin_tui.client import JellyfinClient, resolve_server_url
-from jellyfin_tui.config import Config
-from jellyfin_tui.models import MediaItem
+from jellyterm.client import JellyfinClient, resolve_server_url
+from jellyterm.config import Config
+from jellyterm.models import MediaItem
 
 
 class FakeClient(JellyfinClient):
@@ -29,10 +29,10 @@ class ClientTests(unittest.TestCase):
 
         self.assertIn("Authorization", headers)
         self.assertIn("X-Emby-Authorization", headers)
-        self.assertIn('Client="jellyfin-tui"', headers["Authorization"])
+        self.assertIn('Client="jellyterm"', headers["Authorization"])
         self.assertIn('DeviceId="device-id"', headers["Authorization"])
         self.assertIn('Token="token"', headers["Authorization"])
-        self.assertEqual(headers["X-Emby-Client"], "jellyfin-tui")
+        self.assertEqual(headers["X-Emby-Client"], "jellyterm")
         self.assertEqual(headers["X-Emby-Device-Id"], "device-id")
 
     def test_minimal_auth_headers_match_reference_clients(self):
@@ -41,7 +41,7 @@ class ClientTests(unittest.TestCase):
         headers = client._authorization_headers(include_token=False, style="minimal")
 
         self.assertEqual(list(headers), ["X-Emby-Authorization"])
-        self.assertIn('Client="jellyfin-tui"', headers["X-Emby-Authorization"])
+        self.assertIn('Client="jellyterm"', headers["X-Emby-Authorization"])
         self.assertIn('DeviceId="device-id"', headers["X-Emby-Authorization"])
         self.assertNotIn("Token=", headers["X-Emby-Authorization"])
 
@@ -52,14 +52,14 @@ class ClientTests(unittest.TestCase):
 
         self.assertEqual(set(headers), {"Authorization", "X-Emby-Authorization"})
         self.assertEqual(headers["Authorization"], headers["X-Emby-Authorization"])
-        self.assertIn('Client="jellyfin-tui"', headers["Authorization"])
+        self.assertIn('Client="jellyterm"', headers["Authorization"])
         self.assertIn('DeviceId="device-id"', headers["Authorization"])
         self.assertNotIn("Token=", headers["Authorization"])
 
     def test_auth_header_values_are_encoded_and_device_id_is_never_empty(self):
         client = JellyfinClient(Config(device_id=""))
 
-        with patch("jellyfin_tui.auth.socket.gethostname", return_value='bad host",x'):
+        with patch("jellyterm.auth.socket.gethostname", return_value='bad host",x'):
             headers = client._authorization_headers(include_token=False, style="login")
 
         header = headers["Authorization"]

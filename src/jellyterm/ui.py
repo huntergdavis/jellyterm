@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import curses
+import signal
 import subprocess
 import time
 import urllib.parse
@@ -562,7 +563,9 @@ class CursesUI:
                 pass
             self.stdscr.clear()
             self.stdscr.refresh()
-        if return_code:
+        if return_code in (130, -signal.SIGINT):
+            self.status = f"Stopped playback: {title}"
+        elif return_code:
             self.status = f"{self.player.name} exited with status {return_code}."
         else:
             self.status = f"Finished playing: {title}"
@@ -753,9 +756,46 @@ class CursesUI:
         self._draw_sources(1, 1, height - 4, left_w - 2)
         self._draw_items(1, left_w + 1, height - 4, middle_w - 2)
         self._draw_details(1, left_w + middle_w + 1, height - 4, details_w - 2)
-        footer = f"{self.status} | player: {self.player.name} | ? help"
-        self._safe_addstr(height - 1, 0, footer[: max(0, width - 1)], curses.A_REVERSE)
+        self._draw_footer(height - 1, width)
         self.stdscr.refresh()
+
+    def _draw_footer(self, y: int, width: int) -> None:
+        max_width = max(0, width - 1)
+        if max_width <= 0:
+            return
+        line, underline_index = self._footer_line(self.status, self.player.name, max_width)
+        self._safe_addstr(y, 0, " " * max_width, curses.A_REVERSE)
+        if underline_index < 0:
+            self._safe_addstr(y, 0, line, curses.A_REVERSE)
+            return
+        self._safe_addstr(y, 0, line[:underline_index], curses.A_REVERSE)
+        self._safe_addstr(y, underline_index, line[underline_index], curses.A_REVERSE | curses.A_UNDERLINE)
+        self._safe_addstr(y, underline_index + 1, line[underline_index + 1 :], curses.A_REVERSE)
+
+    @staticmethod
+    def _footer_line(status: str, player_name: str, max_width: int) -> tuple[str, int]:
+        if max_width <= 0:
+            return "", -1
+        player = f"player: {player_name}"
+        suffix = f"{player} | ? help"
+        cleaned_status = status.strip()
+        if cleaned_status and max_width > len(suffix) + 3:
+            status_width = max_width - len(suffix) - 3
+            line = f"{CursesUI._truncate_footer(cleaned_status, status_width)} | {suffix}"
+        else:
+            line = suffix
+        line = line[:max_width]
+        return line, line.find("player")
+
+    @staticmethod
+    def _truncate_footer(text: str, width: int) -> str:
+        if width <= 0:
+            return ""
+        if len(text) <= width:
+            return text
+        if width <= 3:
+            return text[:width]
+        return f"{text[: width - 3]}..."
 
     def _draw_sources(self, y: int, x: int, height: int, width: int) -> None:
         self.source_scroll = self._scroll_for(self.source_index, self.source_scroll, height, len(self.sources))

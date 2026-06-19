@@ -18,7 +18,19 @@
 
 `jellyterm` is a terminal Jellyfin client for browsing every media library and playing media without leaving the terminal. It supports password login, Jellyfin Quick Connect, large-library pagination, and foreground `mpv` playback that returns you to the TUI when the movie or track exits.
 
-![jellyterm screenshot](docs/screenshot.png)
+## Screenshots
+
+Browsing a large paged music library:
+
+![jellyterm browsing screenshot](docs/screenshot.png)
+
+Audio playback in the same terminal through mpv:
+
+![jellyterm audio playback screenshot](docs/screenshot_audio.png)
+
+Video playback in the same terminal through mpv terminal graphics:
+
+![jellyterm video playback screenshot](docs/screenshot_video.png)
 
 ## Highlights
 
@@ -79,7 +91,7 @@ Auto mode tries these backends in order:
 5. GStreamer `gst-play-1.0`
 6. `ffplay`
 
-`mpv-terminal` temporarily releases the curses UI, runs mpv in the same terminal, then restores jellyterm when playback exits. Video uses terminal graphics; audio uses the same foreground mpv controls without video rendering.
+`mpv-terminal` temporarily releases the curses UI, runs mpv in the same terminal, then restores jellyterm when playback exits. Video uses terminal graphics; audio uses the same foreground mpv controls without video rendering. Press `q` while mpv is active to stop audio or video and return to jellyterm.
 
 Force a terminal graphics renderer when needed:
 
@@ -89,7 +101,7 @@ JELLYTERM_MPV_VO=sixel ./scripts/run.sh
 JELLYTERM_MPV_VO=tct ./scripts/run.sh
 ```
 
-Select a backend from the command line or inside the app with `p`:
+Select a backend from the command line or inside the app with `p`. The footer shows `player: ...`, with the `p` underlined as the hotkey:
 
 ```sh
 jellyterm --player mpv-terminal
@@ -139,7 +151,7 @@ The diagnostic prompts locally and does not print passwords or tokens.
 | `?` | Show help |
 | `q` | Quit |
 
-During `mpv-terminal` playback, mpv owns the terminal. Use normal mpv controls such as `Space` to pause, arrow keys to seek, `/` and `*` for volume, and `q` to exit back to jellyterm.
+During `mpv-terminal` playback, mpv owns the terminal. Use normal mpv controls such as `Space` to pause, arrow keys to seek, `/` and `*` for volume, and `q` to exit back to jellyterm. Ctrl-C is treated as an emergency playback stop, but `q` is the normal control to use.
 
 ## Requirements
 

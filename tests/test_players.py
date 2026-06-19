@@ -2,7 +2,14 @@ import unittest
 from unittest.mock import patch
 
 from jellyterm.models import MediaItem, PlaybackTarget
-from jellyterm.players import AUTO_ORDER, PlayerBackend, build_command, normalize_player, terminal_video_output
+from jellyterm.players import (
+    AUTO_ORDER,
+    PlayerBackend,
+    build_command,
+    normalize_player,
+    run_foreground,
+    terminal_video_output,
+)
 
 
 class PlayerTests(unittest.TestCase):
@@ -37,8 +44,51 @@ class PlayerTests(unittest.TestCase):
         self.assertEqual(command[0], "mpv")
         self.assertIn("--vo=kitty", command)
         self.assertIn("--vo-kitty-alt-screen=yes", command)
+        self.assertIn("--terminal=yes", command)
+        self.assertIn("--input-terminal=yes", command)
+        self.assertIn("--input-default-bindings=yes", command)
         self.assertIn("--term-osd-bar", command)
         self.assertEqual(command[-1], target.url)
+
+    def test_run_foreground_treats_ctrl_c_as_stopped_playback(self):
+        target = PlaybackTarget(
+            item=MediaItem(id="1", name="Movie", type="Movie"),
+            url="http://127.0.0.1:10000/local-secret",
+            token="",
+            server_url="http://jellyfin",
+            title="Movie",
+        )
+
+        class InterruptedProcess:
+            def __init__(self):
+                self.returncode = None
+                self.terminated = False
+
+            def wait(self, timeout=None):
+                if timeout is None:
+                    raise KeyboardInterrupt
+                self.returncode = -15
+                return self.returncode
+
+            def poll(self):
+                return self.returncode
+
+            def terminate(self):
+                self.terminated = True
+
+            def kill(self):
+                self.returncode = -9
+
+        process = InterruptedProcess()
+
+        with patch("jellyterm.players.subprocess.Popen", return_value=process):
+            code = run_foreground(
+                PlayerBackend("mpv-terminal", "mpv", True, foreground=True, terminal_vo="kitty"),
+                target,
+            )
+
+        self.assertEqual(code, 130)
+        self.assertTrue(process.terminated)
 
     def test_mpv_tct_command_keeps_text_mode_fallback(self):
         target = PlaybackTarget(

@@ -135,6 +135,9 @@ def build_command(backend: PlayerBackend, target: PlaybackTarget) -> list[str]:
             f"--vo={driver}",
             "--profile=sw-fast",
             "--force-window=no",
+            "--terminal=yes",
+            "--input-terminal=yes",
+            "--input-default-bindings=yes",
             "--term-osd-bar",
             f"--force-media-title={target.title}",
         ]
@@ -190,11 +193,21 @@ def launch(backend: PlayerBackend, target: PlaybackTarget) -> subprocess.Popen[b
 
 def run_foreground(backend: PlayerBackend, target: PlaybackTarget) -> int:
     command = build_command(backend, target)
+    process: subprocess.Popen[bytes] | None = None
     try:
-        completed = subprocess.run(command, check=False)
+        process = subprocess.Popen(command)
+        return process.wait()
+    except KeyboardInterrupt:
+        if process is not None and process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=0.75)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+        return 130
     except OSError as exc:
         raise PlayerError(f"Could not launch {backend.name}: {exc}") from exc
-    return completed.returncode
 
 
 def terminal_video_output() -> str:
